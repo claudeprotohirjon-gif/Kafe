@@ -7,7 +7,11 @@ const { Pool } = require('pg');
 const PORT = process.env.PORT || 3000;
 const SECRET = process.env.SECRET || crypto.randomBytes(32).toString('hex');
 const DB_URL = process.env.DATABASE_URL;
-const BOT = process.env.BOT_TOKEN, WEBAPP = process.env.WEBAPP_URL;
+const BOT = String(process.env.BOT_TOKEN || '').trim().replace(/^["']|["']$/g, '');
+// WEBAPP_URL: bo'sh joy, qo'shtirnoq, oxiridagi / olib tashlanadi; https:// bo'lmasa qo'shiladi
+let WEBAPP = String(process.env.WEBAPP_URL || '').trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '');
+if (WEBAPP && !/^https?:\/\//i.test(WEBAPP)) WEBAPP = 'https://' + WEBAPP;
+if (/^http:\/\//i.test(WEBAPP)) WEBAPP = 'https://' + WEBAPP.slice(7);
 const ADMIN_CODE = String(process.env.ADMIN_CODE || '');
 const TG_API = process.env.TG_API || 'https://api.telegram.org';
 if (!process.env.SECRET) console.warn("DIQQAT: SECRET o'zgaruvchisi yo'q. Har qayta ishga tushganda hamma qaytadan kirishi kerak bo'ladi.");
@@ -118,8 +122,10 @@ const adminOnly = (req, res, next) => req.admin ? next() : bad(res, "Ruxsat yo'q
 async function tg(method, body) {
   try {
     const r = await fetch(`${TG_API}/bot${BOT}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(35000) });
-    return await r.json();
-  } catch (e) { return { ok: false, description: e.message }; }
+    const j = await r.json();
+    if (!j.ok && method !== 'getUpdates') console.error('Telegram ' + method + ' xatosi:', j.description);
+    return j;
+  } catch (e) { if (method !== 'getUpdates') console.error('Telegram ' + method + ' xatosi:', e.message); return { ok: false, description: e.message }; }
 }
 const TYPE_LBL = { delivery: '\u{1F6F5} Yetkazib berish', pickup: '\u{1F3C3} Olib ketadi', dinein: '\u{1F37D} Kafeda yeydi' };
 const STATUS_LBL = { new: 'Yangi', accepted: 'Qabul qilindi', ontheway: "Yo'lda", ready: 'Tayyor', done: 'Yakunlandi', cancelled: 'Bekor qilindi' };
@@ -463,10 +469,10 @@ async function botCallback(q) {
 async function startBot() {
   const me = await tg('getMe');
   if (!me.ok) { console.error("BOT XATOSI: BOT_TOKEN noto'g'ri yoki eskirgan.", me.description || ''); return; }
-  console.log('Bot topildi: @' + me.result.username);
+  console.log('Bot topildi: @' + me.result.username + ' | Ilova manzili: ' + WEBAPP);
   await tg('deleteWebhook');
   const S = await getSettings();
-  await tg('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Menyu', web_app: { url: WEBAPP } } });
+  await tg('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Menyu', web_app: { url: WEBAPP + '/' } } });
   await tg('setMyCommands', { commands: [{ command: 'start', description: 'Menyu va buyurtma' }] });
   await tg('setMyDescription', { description: S.name + ": menyu va buyurtma. Boshlash uchun START ni bosing." });
   console.log('Telegram bot ishga tushdi');
